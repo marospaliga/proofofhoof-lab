@@ -117,23 +117,28 @@ function parseFrontmatter(text) {
   return data;
 }
 
-function markdownHeadings(markdown) {
-  const headings = [];
+function scanHeadings(lines) {
+  const sections = new Set();
+  let titles = 0;
   let fence = null;
-
-  for (const line of markdown.split('\n')) {
-    const fenceMatch = line.match(/^\s*(```+|~~~+)/);
-    if (fenceMatch) {
-      if (!fence) fence = fenceMatch[1][0];
-      else if (fenceMatch[1][0] === fence) fence = null;
+  for (const line of lines) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length &&
+          !marker[2].trim()) fence = null;
       continue;
     }
-    if (fence) continue;
-    const heading = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (heading) headings.push({ level: heading[1].length, text: heading[2].trim(), line });
+    if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) {
+      fence = marker[1];
+      continue;
+    }
+    if (/^#\s+\S/.test(line)) titles++;
+    if (/^##\s/.test(line)) {
+      const text = line.slice(2).trimEnd().replace(/\s+#+$/, '').trim();
+      sections.add(text.toLowerCase().replace(/\s+/g, ' '));
+    }
   }
-
-  return headings;
+  return { titles, sections };
 }
 
 function extractFinding(source) {
@@ -152,19 +157,15 @@ function extractFinding(source) {
     throw new Error('the first non-empty line must be a single H1 title');
   }
 
-  const headings = markdownHeadings(markdown);
-  const h1s = headings.filter((heading) => heading.level === 1);
-  if (h1s.length !== 1) {
-    throw new Error(`expected exactly one H1 title, found ${h1s.length}`);
+  const { titles, sections } = scanHeadings(lines);
+  if (titles !== 1) {
+    throw new Error(`expected exactly one H1 title, found ${titles}`);
   }
 
   const title = lines[titleIndex].replace(/^#\s+/, '').replace(/\s+#+\s*$/, '').trim();
   const body = lines.slice(titleIndex + 1).join('\n').trim();
-  const h2s = headings
-    .filter((heading) => heading.level === 2)
-    .map((heading) => heading.text.toLowerCase().replace(/\s+/g, ' '));
   const missingSections = REQUIRED_SECTIONS.filter(
-    (section) => !h2s.includes(section.toLowerCase()),
+    (section) => !sections.has(section.toLowerCase()),
   );
 
   return { record: { ...frontmatter, title, body }, missingSections };
