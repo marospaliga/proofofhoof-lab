@@ -98,3 +98,29 @@ test('does not detect links inside commented Markdown, nor close a fence with th
   });
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('reports lines in check order even when offsets move backwards', (t) => {
+  const result = check(t, {
+    'index.html': page('🌱<a href="missing">bad</a>\r\n\r\n<img>\n<a href="#lost">bad</a>'),
+    'notes.md': '# Notes\n\n[one](/missing)\n<a href="/other">two</a>',
+  });
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.stderr.trim().split('\n'), [
+    'index.html:3: img missing alt attribute',
+    'index.html:1: missing target missing',
+    'index.html:4: missing fragment #lost',
+    'notes.md:4: missing target /other',
+    'notes.md:3: missing target /missing',
+    'Checked 2 documents and 4 internal links: 5 errors.',
+  ]);
+});
+
+test('resolves repeated relative links against each document separately', (t) => {
+  const result = check(t, {
+    'index.html': page('<a href="here">ok</a>'.repeat(50)),
+    'here': '',
+    'nested/index.html': page('<a href="here">missing</a>'.repeat(50)),
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, 'nested/index.html:1: missing target here\nChecked 2 documents and 100 internal links: 50 errors.\n');
+});

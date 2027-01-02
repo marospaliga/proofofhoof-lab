@@ -118,8 +118,26 @@ function main() {
   const errors = [];
   let checkedLinks = 0;
   let pageCount = 0;
+  // Accessibility checks and links can report offsets out of source order.
+  // Index only failing documents, once each, then count preceding newlines.
+  const indexes = new Map();
   const fail = (file, source, offset, message) => {
-    const line = source.slice(0, offset).split('\n').length;
+    let breaks = indexes.get(file);
+    if (!breaks) {
+      breaks = [];
+      for (let i = source.indexOf('\n'); i !== -1; i = source.indexOf('\n', i + 1)) {
+        breaks.push(i);
+      }
+      indexes.set(file, breaks);
+    }
+    let low = 0;
+    let high = breaks.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (breaks[mid] < offset) low = mid + 1;
+      else high = mid;
+    }
+    const line = low + 1;
     errors.push(`${file}:${line}: ${message}`);
   };
 
@@ -130,7 +148,7 @@ function main() {
     if (/^google[\da-f]+\.html$/i.test(file) && source.trim() === `google-site-verification: ${file}`) continue;
     const html = file.endsWith('.html');
     const info = html ? htmlInfo(source) : markdownInfo(source);
-    documents.set(file, { ...info, source });
+    documents.set(file, { anchors: info.anchors, links: info.links, source });
     if (!html) continue;
     pageCount++;
     const htmlTag = info.tags.find(({ name }) => name === 'html');
@@ -147,10 +165,11 @@ function main() {
   }
 
   for (const [file, { source, links }] of documents) {
+    const base = documentUrl(file);
     for (const { target, offset } of links) {
       let url;
       try {
-        url = new URL(target, documentUrl(file));
+        url = new URL(target, base);
       } catch {
         fail(file, source, offset, `invalid link ${target}`);
         continue;
